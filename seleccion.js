@@ -345,9 +345,7 @@ que corresponde a mi cargo, contenida en este documento; que conozco los peligro
 efectos y los controles definidos, y que me comprometo a cumplir las medidas de prevención y a reportar oportunamente cualquier condición insegura,
 incidente o accidente al área de Seguridad y Salud en el Trabajo.</div>
 <div class="firmas">
-  <div class="firma"><div class="linea">Firma del trabajador</div><div class="l">Nombre:<span></span></div><div class="l">C.C.:<span></span></div><div class="l">Fecha:<span></span></div></div>
-  <div class="firma"><div class="linea">Entrega · Selección</div><div class="l">Nombre:<span></span></div><div class="l">Cargo:<span></span></div><div class="l">Fecha:<span></span></div></div>
-  <div class="firma"><div class="linea">Vo. Bo. Seguridad y Salud en el Trabajo</div><div class="l">Nombre:<span></span></div><div class="l">Cargo:<span></span></div><div class="l">Fecha:<span></span></div></div>
+  <div class="firma" style="flex:0 0 42%"><div class="linea">Firma del trabajador</div><div class="l">Nombre:<span></span></div><div class="l">C.C.:<span></span></div><div class="l">Fecha:<span></span></div></div>
 </div>
 <p class="nota">Documento emitido en cumplimiento del Sistema de Gestión de Seguridad y Salud en el Trabajo (Decreto 1072 de 2015). Se archiva en la hoja de vida del trabajador.
 Los datos personales se tratan conforme a la Ley 1581 de 2012 y solo se usan para este fin. Generado desde el buscador de matrices IPEVR.</p>
