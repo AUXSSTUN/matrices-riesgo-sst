@@ -1274,6 +1274,7 @@ function crearCarta(d, i){
       b.onclick = () => borrar(d);
       acc.append(e, b);
     }
+    document.dispatchEvent(new CustomEvent("matrices:carta", { detail: { carta: c, acciones: acc, matriz: d } }));
     return c;
 }
 
@@ -1509,6 +1510,7 @@ function pintarCargo(){
   pedir.className = "btn btn-amarillo"; pedir.textContent = "Solicitar actualización de mi matriz";
   pedir.onclick = abrirSolicitud;
   acc.append(otro, nuevo, pedir);
+  document.dispatchEvent(new CustomEvent("matrices:resultado-cargo", { detail: { acciones: acc, sede: selSede, dep: selDep, cargo: selCargo } }));
   res.appendChild(acc);
 }
 
@@ -1868,8 +1870,17 @@ const probar = new Image();
 probar.onload = () => document.getElementById("logo").classList.add("con-logo");
 probar.src = "logo-uninorte.png";
 
+/* ---------- Acceso para módulos (seleccion.js) ---------- */
+window.APP = {
+  get sb(){ return sb; }, get datos(){ return datos; }, get edicion(){ return edicion; },
+  get sel(){ return { sede: selSede, dep: selDep, cargo: selCargo }; },
+  esc, abrir, cerrar, sacudir, aviso, buscarMatriz, matricesDeTipologia, listaTipos, clave,
+  cambiarModo, pintarCargo, pintar
+};
+
 iniciar();
 })();
 </script>
+<script src="seleccion.js"></script>
 </body>
 </html>
