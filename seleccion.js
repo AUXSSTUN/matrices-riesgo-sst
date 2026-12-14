@@ -15,10 +15,12 @@
   const LLAVE = "seleccion-clave";
   const XLSX_URL = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
 
-  let clave = null;                 // clave de Selección vigente en esta pestaña
+  let clave = null;                 // clave vigente en esta pestaña (Selección o primer ingreso)
+  let rol = null;                   // "seleccion" | "primer"
   let contenidos = null;            // resumen de Excel cargados (modo edición): { matriz_id: {...} }
-  const leer = () => { try { return sessionStorage.getItem(LLAVE); } catch (e) { return null; } };
-  const guardar = v => { try { v ? sessionStorage.setItem(LLAVE, v) : sessionStorage.removeItem(LLAVE); } catch (e) {} };
+  const leer = () => { try { return JSON.parse(sessionStorage.getItem(LLAVE) || "null"); } catch (e) { return null; } };
+  const guardar = v => { try { v ? sessionStorage.setItem(LLAVE, JSON.stringify(v)) : sessionStorage.removeItem(LLAVE); } catch (e) {} };
+  const esSel = () => rol === "seleccion";
 
   /* ---------------- Estilos ---------------- */
   const css = document.createElement("style");
@@ -26,7 +28,13 @@
   body.seleccionando .barra{background:linear-gradient(104deg,#1f4f86 0%,#2b6cb0 50%,#3f86cf 100%)}
   .cinta-sel{display:none;background:#e8f0fb;border-bottom:1px solid #bcd3f0;color:#1f4f86;font-size:.85rem;font-weight:600}
   :root[data-tema="oscuro"] .cinta-sel{background:#17283d;border-color:#24466e;color:#9cc3f0}
-  body.seleccionando .cinta-sel{display:block}
+  body.seleccionando .cinta-sel,body.editando .cinta-sel.con-clave{display:block}
+  body.primer .barra{background:linear-gradient(104deg,#13603c 0%,#1b7f4b 50%,#2f9e63 100%)}
+  body.primer .cinta-sel{background:#e6f4ec;border-color:#b9dfc8;color:#13603c}
+  :root[data-tema="oscuro"] body.primer .cinta-sel{background:#12281c;border-color:#1f4a33;color:#8fd6ac}
+  .btn-verde{background:#1b7f4b;color:#fff}
+  .clave-mes{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.95rem;background:rgba(255,255,255,.75);border:1px dashed currentColor;border-radius:8px;padding:3px 9px;margin:0 4px;letter-spacing:.06em}
+  :root[data-tema="oscuro"] .clave-mes{background:rgba(0,0,0,.25)}
   .cinta-sel .caja{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-top:9px;padding-bottom:9px}
   .cinta-sel .caja span{flex:1;min-width:220px}
   .btn-azul{background:#2b6cb0;color:#fff}
@@ -75,57 +83,94 @@
 
   /* ---------------- Barra superior ---------------- */
   const barra = document.querySelector(".barra-der");
-  const btnSel = document.createElement("button");
-  btnSel.className = "btn btn-fantasma btn-xs"; btnSel.id = "btnSeleccion"; btnSel.textContent = "Selección";
-  barra.insertBefore(btnSel, document.getElementById("btnModo"));
-  const btnConst = document.createElement("button");
-  btnConst.className = "btn btn-fantasma btn-xs"; btnConst.id = "btnConstancias"; btnConst.textContent = "Constancias";
+  const boton = (id, texto) => {
+    const b = document.createElement("button");
+    b.className = "btn btn-fantasma btn-xs"; b.id = id; b.textContent = texto;
+    barra.insertBefore(b, document.getElementById("btnModo"));
+    return b;
+  };
+  const btnPrimer = boton("btnPrimerIngreso", "Primer ingreso");
+  const btnSel = boton("btnSeleccion", "Selección");
+  const btnConst = boton("btnConstancias", "Constancias");
   btnConst.style.display = "none";
-  barra.insertBefore(btnConst, document.getElementById("btnModo"));
 
   const cinta = document.createElement("div");
   cinta.className = "cinta-sel";
-  cinta.innerHTML = '<div class="caja"><span>Modo Selección · Busque el cargo de la persona que ingresa y presione «Generar constancia».</span>' +
+  cinta.innerHTML = '<div class="caja"><span id="cintaTxt"></span><span id="cintaClave" style="flex:none;min-width:0"></span>' +
     '<button class="btn btn-xs btn-azul" id="btnHistSel">Constancias generadas</button></div>';
   document.querySelector(".barra").after(cinta);
 
-  function pintarBarra(){
-    btnSel.textContent = clave ? "Salir de Selección" : "Selección";
-    document.body.classList.toggle("seleccionando", !!clave);
-    btnConst.style.display = (APP.edicion && !clave) ? "inline-block" : "none";
+  const nombreMes = m => { const [a, n] = String(m).split("-"); return new Date(+a, +n - 1, 1).toLocaleDateString("es-CO", { month: "long", year: "numeric" }); };
+  async function mostrarClaveMes(){
+    const span = $("#cintaClave");
+    span.innerHTML = "";
+    cinta.classList.remove("con-clave");
+    const verla = esSel() || (APP.edicion && !clave);
+    if (!verla || !APP.sb) return;
+    try {
+      const { data, error: e } = await APP.sb.rpc("clave_primer_ingreso", { p_clave: esSel() ? clave : null });
+      if (e) throw e;
+      const c = Array.isArray(data) ? data[0] : data;
+      if (!c) return;
+      span.innerHTML = 'Clave de primer ingreso de ' + esc(nombreMes(c.mes)) + ':<span class="clave-mes">' + esc(c.clave) + '</span>' +
+        '<small style="font-weight:500">cambia el ' + esc(fechaLarga(c.vence_siguiente)) + '</small>';
+      cinta.classList.add("con-clave");
+    } catch (e) { console.warn("Clave de primer ingreso no disponible:", e.message || e); }
   }
 
-  btnSel.onclick = () => {
-    if (clave) { clave = null; guardar(null); pintarBarra(); APP.pintarCargo(); return; }
+  function pintarBarra(){
+    btnSel.textContent = esSel() ? "Salir de Selección" : "Selección";
+    btnPrimer.textContent = rol === "primer" ? "Salir de primer ingreso" : "Primer ingreso";
+    btnSel.style.display = rol === "primer" ? "none" : "inline-block";
+    btnPrimer.style.display = esSel() || APP.edicion ? "none" : "inline-block";
+    document.body.classList.toggle("seleccionando", !!clave);
+    document.body.classList.toggle("primer", rol === "primer");
+    btnConst.style.display = (APP.edicion && !clave) ? "inline-block" : "none";
+    $("#btnHistSel").style.display = esSel() ? "inline-block" : "none";
+    $("#cintaTxt").textContent = rol === "primer"
+      ? "Primer ingreso · Busque su sede, su departamento y su cargo, y presione «Generar mi constancia»."
+      : esSel() ? "Modo Selección · Busque el cargo de la persona que ingresa y presione «Generar constancia»."
+      : "Modo edición";
+    mostrarClaveMes();
+  }
+
+  function salir(){ clave = null; rol = null; guardar(null); pintarBarra(); APP.pintarCargo(); }
+
+  function pedirClave(tipo){
+    if (clave) { salir(); return; }
     if (!APP.sb) { APP.aviso("La página está sin conexión. Intente más tarde."); return; }
-    const caja = llenar("mSeleccion", `
-      <h2>Acceso Selección</h2>
-      <p class="pie-txt">Escriba la clave de Selección para generar constancias de socialización de la matriz IPEVR.</p>
-      <div class="campo"><label for="claveSel">Clave de Selección</label><input type="password" id="claveSel" autocomplete="off"></div>
+    const sel = tipo === "seleccion";
+    const caja = llenar("mAcceso", `
+      <h2>${sel ? "Acceso Selección" : "Primer ingreso"}</h2>
+      <p class="pie-txt">${sel ? "Escriba la clave de Selección para generar constancias de socialización de la matriz IPEVR."
+        : "Si está ingresando a la Universidad, escriba la clave de primer ingreso que le entregó Selección. Con ella podrá generar la constancia de su matriz IPEVR."}</p>
+      <div class="campo"><label for="claveAcc">${sel ? "Clave de Selección" : "Clave de primer ingreso"}</label><input type="${sel ? "password" : "text"}" id="claveAcc" autocomplete="off" ${sel ? "" : 'placeholder="XXXX-XXXX" style="text-transform:uppercase"'}></div>
       <p class="error"></p>
-      <div class="pie"><button class="btn btn-plano" data-cerrar>Cancelar</button><button class="btn btn-azul" id="entrarSel">Entrar</button></div>`);
+      <div class="pie"><button class="btn btn-plano" data-cerrar>Cancelar</button><button class="btn ${sel ? "btn-azul" : "btn-verde"}" id="entrarAcc">Entrar</button></div>`);
     const entrar = async () => {
-      const v = $("#claveSel").value;
+      const v = $("#claveAcc").value.trim();
       if (!v) return error(caja, "Escriba la clave.");
-      $("#entrarSel").disabled = true;
+      $("#entrarAcc").disabled = true;
       try {
-        const { data, error: e } = await APP.sb.rpc("seleccion_ok", { p_clave: v });
+        const { data, error: e } = await APP.sb.rpc("acceso_rol", { p_clave: v });
         if (e) throw e;
-        if (!data) return error(caja, "La clave no es correcta.");
-        clave = v; guardar(v);
-        APP.cerrar("#mSeleccion");
+        if (data !== tipo) return error(caja, sel ? "La clave no es correcta." : "La clave no es correcta o ya venció. Pídale la clave vigente a Selección.");
+        clave = v; rol = data; guardar({ clave, rol });
+        APP.cerrar("#mAcceso");
         pintarBarra();
         APP.cambiarModo("cargo");
-        APP.aviso("Modo Selección activo");
+        APP.aviso(sel ? "Modo Selección activo" : "Bienvenido(a). Busque su cargo para generar su constancia");
       } catch (e) {
         console.error(e);
-        error(caja, "No se pudo validar la clave. Verifique que el SQL de Selección esté instalado en Supabase.");
-      } finally { const b = $("#entrarSel"); if (b) b.disabled = false; }
+        error(caja, "No se pudo validar la clave. Intente de nuevo en un momento.");
+      } finally { const b = $("#entrarAcc"); if (b) b.disabled = false; }
     };
-    $("#entrarSel").onclick = entrar;
-    $("#claveSel").addEventListener("keydown", e => { if (e.key === "Enter") entrar(); });
-    setTimeout(() => $("#claveSel").focus(), 60);
-  };
+    $("#entrarAcc").onclick = entrar;
+    $("#claveAcc").addEventListener("keydown", e => { if (e.key === "Enter") entrar(); });
+    setTimeout(() => $("#claveAcc").focus(), 60);
+  }
+  btnSel.onclick = () => pedirClave("seleccion");
+  btnPrimer.onclick = () => pedirClave("primer");
 
   /* ---------------- Matrices de un cargo ---------------- */
   function matricesDelCargo(dep, cargo){
@@ -147,7 +192,7 @@
     if (!clave) return;
     const { acciones, sede, dep, cargo } = ev.detail;
     const b = document.createElement("button");
-    b.className = "btn btn-azul"; b.textContent = "Generar constancia";
+    b.className = "btn " + (esSel() ? "btn-azul" : "btn-verde"); b.textContent = esSel() ? "Generar constancia" : "Generar mi constancia";
     b.onclick = () => abrirConstancia(sede, dep, cargo);
     acciones.prepend(b);
   });
@@ -156,21 +201,21 @@
     const m = matricesDelCargo(dep, cargo);
     const filas = m.lista.map(x => '<li><b>' + esc(x.d.nombre) + '</b> · ' + (x.rol === "principal" ? "matriz principal" : "también de su interés") + '</li>').join("");
     const caja = llenar("mConstancia", `
-      <h2>Generar constancia</h2>
+      <h2>${esSel() ? "Generar constancia" : "Generar mi constancia"}</h2>
       <p class="pie-txt">${esc(cargo[0])} · ${esc(dep[0])} · ${esc(sede || "")}</p>
       <div class="resumen-excel"><b>Tipología:</b> ${esc((m.tips || []).join(" · ") || "Por definir")}<br>
         <b>Matrices que incluye:</b>${m.lista.length ? '<ul class="lista-mat">' + filas + '</ul>' : ' ninguna'}</div>
       ${m.faltan.length ? '<div class="aviso-amarillo">No están en el buscador: ' + m.faltan.map(esc).join(", ") + '. No se incluirán.</div>' : ''}
       ${m.lista.length ? `
-      <div class="campo"><label for="c_nombre">Nombre completo del trabajador *</label><input type="text" id="c_nombre" maxlength="120" autocomplete="off"></div>
+      <div class="campo"><label for="c_nombre">${esSel() ? "Nombre completo del trabajador" : "Su nombre completo"} *</label><input type="text" id="c_nombre" maxlength="120" autocomplete="off"></div>
       <div class="dos">
         <div class="campo"><label for="c_cedula">Cédula *</label><input type="text" id="c_cedula" maxlength="20" inputmode="numeric" autocomplete="off"></div>
         <div class="campo"><label for="c_ingreso">Fecha de ingreso *</label><input type="date" id="c_ingreso"></div>
       </div>
       <p class="nota-datos">Se abrirá el documento listo para imprimir o guardar en PDF. La constancia queda registrada con un número consecutivo.</p>`
-      : '<div class="aviso-amarillo">Este cargo no tiene una matriz asignada en el buscador. Consulte con el equipo de SST.</div>'}
+      : '<div class="aviso-amarillo">Este cargo no tiene una matriz asignada en el buscador. ' + (esSel() ? 'Consulte con el equipo de SST.' : 'Comuníquese con Selección.') + '</div>'}
       <p class="error"></p>
-      <div class="pie"><button class="btn btn-plano" data-cerrar>Cancelar</button>${m.lista.length ? '<button class="btn btn-azul" id="c_generar">Generar constancia</button>' : ''}</div>`);
+      <div class="pie"><button class="btn btn-plano" data-cerrar>Cancelar</button>${m.lista.length ? '<button class="btn ${esSel() ? "btn-azul" : "btn-verde"}" id="c_generar">Generar constancia</button>' : ''}</div>`);
     if (!m.lista.length) return;
     setTimeout(() => $("#c_nombre").focus(), 60);
     $("#c_generar").onclick = () => generar(caja, sede, dep, cargo, m);
@@ -196,7 +241,7 @@
       const sinExcel = m.lista.filter(x => !porId.has(x.d.id)).map(x => x.d.nombre);
       if (sinExcel.length) {
         w.close();
-        return error(caja, "Falta cargar el Excel de: " + sinExcel.join(", ") + ". Pida al equipo de SST que lo suba en el buscador.");
+        return error(caja, "Falta cargar el Excel de: " + sinExcel.join(", ") + (esSel() ? ". Pida al equipo de SST que lo suba en el buscador." : ". Comuníquese con Selección."));
       }
       const matrices = m.lista.map(x => ({ rol: x.rol, d: x.d, c: porId.get(x.d.id) }));
       const datos = {
@@ -276,7 +321,7 @@
         ${tablaMatriz(x.c)}
       </section>`).join("");
     const nDecl = matrices.length + 2;
-    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(k.consecutivo)} · ${esc(k.nombre)}</title>
+    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Constancia ${esc(k.consecutivo)} - ${esc(k.nombre)}</title>
 <style>
 @page { size: Letter landscape; margin: 11mm 10mm 13mm;
   @bottom-left { content: "${esc(k.consecutivo)} · Matriz IPEVR y constancia de socialización"; font: 7pt Arial; color: #666; }
@@ -362,18 +407,19 @@ Los datos personales se tratan conforme a la Ley 1581 de 2012 y solo se usan par
       <div class="pie"><button class="btn btn-plano" id="histCsv" disabled>Descargar Excel (CSV)</button><button class="btn btn-plano" data-cerrar>Cerrar</button></div>`, true);
     try {
       let filas;
-      if (clave) { const r = await APP.sb.rpc("seleccion_historial", { p_clave: clave }); if (r.error) throw r.error; filas = r.data || []; }
+      if (esSel()) { const r = await APP.sb.rpc("seleccion_historial", { p_clave: clave }); if (r.error) throw r.error; filas = r.data || []; }
+      else if (!APP.edicion) throw new Error("No tiene acceso al historial");
       else { const r = await APP.sb.from("constancias").select("*").order("creado_en", { ascending: false }).limit(300); if (r.error) throw r.error; filas = r.data || []; }
       $("#histRes").textContent = filas.length ? filas.length + (filas.length === 1 ? " constancia registrada." : " constancias registradas (las 300 más recientes).") : "Todavía no se ha generado ninguna constancia.";
       const mats = f => (f.matrices || []).map(x => x.nombre + (x.version ? " " + x.version : "")).join(", ");
-      $("#histTabla").innerHTML = '<table class="hist"><thead><tr><th>N.º</th><th>Fecha</th><th>Trabajador</th><th>Cédula</th><th>Cargo · Departamento</th><th>Matrices</th></tr></thead><tbody>' +
+      $("#histTabla").innerHTML = '<table class="hist"><thead><tr><th>N.º</th><th>Fecha</th><th>Trabajador</th><th>Cédula</th><th>Cargo · Departamento</th><th>Matrices</th><th>Origen</th></tr></thead><tbody>' +
         filas.map(f => '<tr><td class="mono">' + esc(f.consecutivo) + '</td><td>' + esc(new Date(f.creado_en).toLocaleDateString("es-CO")) + '</td><td>' + esc(f.nombre) +
-          '</td><td class="mono">' + esc(f.cedula) + '</td><td>' + esc(f.cargo) + '<br><span style="color:var(--suave)">' + esc(f.departamento) + '</span></td><td>' + esc(mats(f)) + '</td></tr>').join("") + '</tbody></table>';
+          '</td><td class="mono">' + esc(f.cedula) + '</td><td>' + esc(f.cargo) + '<br><span style="color:var(--suave)">' + esc(f.departamento) + '</span></td><td>' + esc(mats(f)) + '</td><td>' + esc(f.origen || "Selección") + '</td></tr>').join("") + '</tbody></table>';
       const b = $("#histCsv"); b.disabled = !filas.length;
       b.onclick = () => {
         const q = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
-        const lineas = [["Consecutivo", "Fecha", "Trabajador", "Cédula", "Fecha de ingreso", "Sede", "Departamento", "Cargo", "Tipología", "Matrices"].map(q).join(";")]
-          .concat(filas.map(f => [f.consecutivo, new Date(f.creado_en).toLocaleString("es-CO"), f.nombre, f.cedula, f.fecha_ingreso, f.sede, f.departamento, f.cargo, f.tipologias, mats(f)].map(q).join(";")));
+        const lineas = [["Consecutivo", "Fecha", "Trabajador", "Cédula", "Fecha de ingreso", "Sede", "Departamento", "Cargo", "Tipología", "Matrices", "Origen"].map(q).join(";")]
+          .concat(filas.map(f => [f.consecutivo, new Date(f.creado_en).toLocaleString("es-CO"), f.nombre, f.cedula, f.fecha_ingreso, f.sede, f.departamento, f.cargo, f.tipologias, mats(f), f.origen || "Selección"].map(q).join(";")));
         const url = URL.createObjectURL(new Blob(["﻿" + lineas.join("\r\n")], { type: "text/csv;charset=utf-8" }));
         const a = document.createElement("a"); a.href = url; a.download = "constancias-ipevr.csv"; a.click();
         setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -571,9 +617,9 @@ Los datos personales se tratan conforme a la Ley 1581 de 2012 y solo se usan par
 
   /* ---------------- Arranque ---------------- */
   const guardada = leer();
-  if (guardada && APP.sb) {
-    APP.sb.rpc("seleccion_ok", { p_clave: guardada }).then(({ data }) => {
-      if (data) { clave = guardada; pintarBarra(); APP.pintarCargo(); } else guardar(null);
+  if (guardada && guardada.clave && APP.sb) {
+    APP.sb.rpc("acceso_rol", { p_clave: guardada.clave }).then(({ data }) => {
+      if (data && data === guardada.rol) { clave = guardada.clave; rol = data; pintarBarra(); APP.pintarCargo(); } else guardar(null);
     });
   }
   pintarBarra();
